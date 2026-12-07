@@ -1,0 +1,868 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>戦略MG 記帳アプリ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@112,800&family=Archivo:wght@400;600&family=Noto+Sans+JP:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 卓上の帳簿。速く、正確に、迷わない。
+   IDEA: 時刻表のように数字が左に大きくぶら下がる「現金出納帳」
+   PICTURE: 常に見える現金残高と在庫カウンタ／決算ではSTRACの面積図
+   COLOUR and TYPE: 白・黒・シグナルレッド #e4002b・グレー一色。Archivo幅広800の数字＋Noto Sans JP
+   LAYOUT: 片手操作。上に残高、下に4タブ、入力は下から出るシート */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#f2f2f2);--sub:light-dark(#6b6b6b,#9a9a9a);--line:light-dark(#e2e2e2,#2a2a2a);--card:light-dark(#f5f5f5,#181818);--red:#e4002b;--ok:light-dark(#0a7a3d,#39c27a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans JP","Archivo",system-ui,sans-serif;overflow-x:clip;padding-bottom:84px}
+.num{font-family:"Archivo","Noto Sans JP",sans-serif;font-variant-numeric:tabular-nums}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.wrap{max-width:760px;margin:0 auto;padding:0 16px}
+h2{font-size:20px;margin:28px 0 10px;font-weight:800;border-top:4px solid var(--ink);padding-top:10px}
+h3{font-size:16px;margin:18px 0 8px;font-weight:800}
+.note{font-size:13px;color:var(--sub)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{position:sticky;top:0;z-index:20;background:var(--bg);border-bottom:1px solid var(--line)}
+.bar{display:flex;align-items:center;gap:8px;padding:10px 16px 6px;max-width:760px;margin:0 auto}
+.bar h1{font-size:15px;margin:0;font-weight:800;flex:1}
+.pers{display:flex;gap:6px;overflow-x:auto;padding:0 16px 8px;max-width:760px;margin:0 auto;scrollbar-width:none}
+.pers button{flex:none;min-width:56px;height:36px;border:2px solid var(--ink);background:none;border-radius:4px;font-weight:800}
+.pers button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.pers button.done::after{content:" ✓";color:var(--red)}
+.stat{display:grid;grid-template-columns:1.5fr 1fr 1fr 1fr;gap:0;max-width:760px;margin:0 auto;border-top:4px solid var(--ink)}
+.stat div{padding:6px 10px 8px;border-right:1px solid var(--line)}
+.stat div:last-child{border-right:0}
+.stat small{display:block;font-size:12px;color:var(--sub)}
+.stat b{font:800 clamp(20px,6vw,30px)/1.1 "Archivo",sans-serif;font-stretch:112%}
+.stat .cash b{color:var(--ink)}.stat .neg b{color:var(--red)}
+.rule{border:2px solid var(--ink);background:none;border-radius:4px;height:36px;padding:0 10px;font-size:13px;font-weight:600}
+</style>
+<header class="top">
+  <div class="bar"><h1>戦略MG 記帳アプリ</h1><button class="rule" id="ruleBtn" type="button">ジュニア</button></div>
+  <div class="pers" id="pers"></div>
+  <div class="stat" id="stat"><div class="cash"><small>現金</small><b class="num">0</b></div><div><small>材料</small><b class="num">0</b></div><div><small>仕掛品</small><b class="num">0</b></div><div><small>製品</small><b class="num">0</b></div></div>
+</header>
+
+<style>
+.view{display:none}.view.on{display:block}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px}
+label.f{display:block;font-size:13px;color:var(--sub)}
+label.f input,label.f select{display:block;width:100%;height:48px;margin-top:3px;border:1px solid var(--line);border-bottom:2px solid var(--ink);background:var(--card);padding:0 12px;font-size:18px;border-radius:4px 4px 0 0;font-family:"Archivo","Noto Sans JP",sans-serif;color:var(--ink)}
+label.f input:disabled{color:var(--ink);opacity:.75}
+label.f input::placeholder{color:var(--sub)}
+.seg{display:grid;grid-template-columns:1fr 1fr;border:2px solid var(--ink);border-radius:6px;overflow:hidden}.seg button{height:52px;border:0;background:none;font-weight:800;font-size:15px}.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.sw{display:flex;align-items:center;gap:10px;padding:12px;background:var(--card);border-radius:6px;font-size:14px}
+.sw input{width:22px;height:22px;accent-color:var(--red)}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 18px;border:2px solid var(--ink);background:none;border-radius:6px;font-weight:800}
+.btn.pri{background:var(--red);border-color:var(--red);color:#fff}
+.btn.full{width:100%}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}
+.row .btn{flex:1 1 140px}
+.msg{padding:10px 12px;border-left:4px solid var(--red);background:var(--card);font-size:14px;margin:10px 0}
+.msg.ok{border-color:var(--ok)}
+</style>
+<main class="wrap">
+
+<!-- 期首 -->
+<section class="view" id="v-start">
+  <h2 id="startTitle">期首</h2>
+  <div id="autoWrap"><p class="note" style="margin:0 0 6px">前期繰越の数字をどうしますか？</p>
+  <div class="seg" role="group" aria-label="前期繰越の入れ方"><button type="button" data-auto="1">前期から自動</button><button type="button" data-auto="0">自分で入力する</button></div>
+  <p class="note" id="autoNote"></p></div>
+  <h3>前期繰越</h3>
+  <div class="grid2" id="openFields"></div>
+  <h3>期首処理</h3>
+  <p class="note">空欄のときは前期繰越の金額をそのまま使います（売掛金は全額入金、買掛金と未払法人税は全額支払い）。</p>
+  <div class="grid2" id="startFields"></div>
+</section>
+
+<!-- 記入 -->
+<style>
+.types h3{margin:14px 0 6px;font-size:13px;color:var(--sub);font-weight:600}
+.tg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.tg button{min-height:52px;border:1px solid var(--line);background:var(--card);border-radius:6px;font-size:13px;font-weight:600;line-height:1.25;padding:4px}
+.tg button:active{background:var(--ink);color:var(--bg)}
+.tg.acc button{border-color:var(--red)}
+.list{margin-top:8px;border-top:4px solid var(--ink)}
+.ent{display:grid;grid-template-columns:2.6em minmax(0,1fr) auto;gap:4px 10px;align-items:baseline;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:10px 2px}
+.ent .no{font:800 20px/1 "Archivo",sans-serif;font-stretch:112%;color:var(--sub)}
+.ent .t{font-weight:600}.ent .d{display:block;font-size:13px;color:var(--sub)}
+.ent .c{text-align:right;white-space:nowrap}
+.ent .c b{display:block;font:800 18px "Archivo",sans-serif}.ent .c small{font-size:12px;color:var(--sub)}
+.ent .c b.in{color:var(--ok)}.ent .c b.out{color:var(--ink)}
+.ent.neg .c small{color:var(--red);font-weight:800}
+.ent.fixed{background:var(--card)}
+.empty{padding:28px 0;text-align:center;color:var(--sub)}
+</style>
+<section class="view on" id="v-entry">
+  <h2 id="entryTitle">記入</h2>
+  <div class="types" id="types"></div>
+  <h3>取引の記録 <span class="note">（タップで修正）</span></h3>
+  <div class="list" id="list"></div>
+</section>
+
+<!-- 期末 -->
+<style>
+.fc{border-top:1px solid var(--line);padding:12px 0}
+.fc>b{display:flex;justify-content:space-between;font-size:15px}
+.fc .grid2{margin-top:6px}
+.tot{display:flex;justify-content:space-between;align-items:baseline;border-top:4px solid var(--ink);padding:10px 0;font-weight:800}
+.tot .num{font-size:24px}
+</style>
+<section class="view" id="v-end">
+  <h2 id="endTitle">期末処理</h2>
+  <p class="note">固定費の単価は固定費表（<span id="ruleName">ジュニア</span>ルール）から自動で入ります。退職者非補充の人は右の欄に人数を。</p>
+  <div id="fcFields"></div>
+  <div class="tot"><span>期末の固定費 合計</span><span class="num" id="fcTotal">0</span></div>
+  <h3>期末の借入金返済</h3>
+  <div class="grid2"><label class="f">金額<input inputmode="numeric" data-p="end.loanRepay" placeholder="0"></label></div>
+  <h3>減価償却費</h3>
+  <p class="note" id="depHint"></p>
+  <div class="grid2" id="depFields"></div>
+  <div class="row"><button class="btn pri full" type="button" data-go="close">決算書を見る</button></div>
+</section>
+
+<!-- 決算 -->
+<style>
+.rep .sec{padding:4px 0 14px;background:var(--bg)}
+.rep h2{margin-top:18px}
+.kpi{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;border-top:1px solid var(--line)}
+.kpi div{padding:8px 8px 10px;border-bottom:1px solid var(--line)}
+.kpi small{display:block;font-size:12px;color:var(--sub)}
+.kpi b{font:800 clamp(20px,6vw,28px)/1.1 "Archivo",sans-serif;font-stretch:112%}
+.box{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);height:300px;border:2px solid var(--ink);margin:10px 0}
+.box>div{display:flex;flex-direction:column}
+.cell{display:flex;flex-direction:column;justify-content:center;padding:6px 10px;min-height:46px;border:1px solid var(--bg);overflow:hidden;min-height:0}
+.cell small{font-size:12px;opacity:.85}.cell b{font:800 20px/1.1 "Archivo",sans-serif}
+.cPQ{flex:1;background:var(--ink);color:var(--bg)}
+.cVQ{background:var(--card);color:var(--ink)}
+.cF{background:light-dark(#d9d9d9,#333);color:var(--ink)}
+.cG{background:var(--red);color:#fff}
+.cG.loss{background:repeating-linear-gradient(135deg,var(--red) 0 6px,transparent 6px 12px);color:var(--ink);border:2px dashed var(--red)}
+table{width:100%;border-collapse:collapse;font-size:15px}
+td,th{padding:7px 4px;border-bottom:1px solid var(--line);text-align:left;font-weight:400}
+th{font-size:12px;color:var(--sub)}
+td.n,th.n{text-align:right;font-family:"Archivo",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.t td{font-weight:800;border-top:2px solid var(--ink)}
+.bs{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+.scroll{overflow-x:auto}
+.chk{display:grid;gap:6px}
+.rf{border-top:4px solid var(--red);margin-top:18px;padding-top:6px}
+.rf h2{border:0;margin:6px 0 2px;padding:0}
+.it{border-bottom:1px solid var(--line);padding:14px 0}
+.it b.nm{font-size:17px}.it .q{font-size:14px;color:var(--sub);margin:2px 0 8px}
+.gb{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.gb button{height:48px;border:2px solid var(--line);background:var(--card);border-radius:6px;font-size:20px;font-weight:800}
+.gb button[aria-pressed=true]{border-color:var(--ink);background:var(--ink);color:var(--bg)}
+.res{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:4px 12px;align-items:center;margin-top:8px;padding:10px 12px;background:var(--card);border-radius:6px}
+.res .gr{font:800 30px/1 "Archivo",sans-serif}.res .lb{font-size:12px;color:var(--sub)}
+.res.miss{box-shadow:inset 4px 0 0 var(--red)}
+.res p{grid-column:1/-1;margin:4px 0 0;font-size:14px}
+.res .st{color:var(--sub);font-size:13px}
+.vd{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.vd button{height:52px;border:2px solid var(--ink);background:none;border-radius:6px;font-weight:800}
+.vd button[aria-pressed=true]{background:var(--red);border-color:var(--red);color:#fff}
+.rs{display:flex;flex-wrap:wrap;gap:6px}.rs button{min-height:44px;padding:0 12px;border:1px solid var(--line);background:var(--card);border-radius:22px;font-size:14px}
+.rs button[aria-pressed=true]{border-color:var(--ink);background:var(--ink);color:var(--bg)}
+.res p.real{color:var(--ok);font-weight:600;font-size:13px}
+.qo{display:grid;gap:6px}.qo button{min-height:48px;text-align:left;padding:8px 14px;border:2px solid var(--line);background:var(--card);border-radius:6px;font-size:15px}
+.qo button.right{border-color:var(--ok);background:var(--ok);color:#fff;font-weight:800}.qo button.wrong{border-color:var(--red);color:var(--red);text-decoration:line-through}.qo button.dim{opacity:.45}
+.tip{margin:16px 0 4px;padding:14px;border:2px solid var(--ink);border-radius:8px}.tip p{margin:6px 0 0;font-size:15px}
+.crit{font-size:12px;color:var(--sub);margin-top:4px}
+.pdfwrap{position:fixed;left:-9999px;top:0;width:760px;color-scheme:light;--bg:#fff;--ink:#111;--sub:#666;--line:#ddd;--card:#f3f3f3;--ok:#0a7a3d;background:#fff;color:#111;padding:24px}
+.pdfwrap .cF{background:#d9d9d9}
+</style>
+<section class="view" id="v-close">
+  <div id="refl"></div>
+  <div id="quiz"></div>
+  <div class="rep" id="report"></div>
+  <div class="row"><button class="btn pri" type="button" id="pdfBtn">決算書をPDFで保存</button><button class="btn" type="button" id="nextBtn">次の期へ進む</button></div>
+  <p class="note" id="pdfMsg"></p>
+  <h2>データの保管</h2>
+  <p class="note" id="syncNote">記入した内容はこの端末（このブラウザ）に自動保存されます。別のスマホやブラウザでは見えないので、期ごとにバックアップを書き出しておくと安心です。</p>
+  <div class="row"><button class="btn" type="button" id="expBtn">バックアップを書き出す</button><label class="btn" for="impFile">バックアップを読み込む</label><input type="file" id="impFile" accept=".json,application/json" hidden></div>
+  <div class="row"><button class="btn" type="button" id="resetPer">この期の記入を消す</button><button class="btn" type="button" id="resetAll">全期をリセット</button></div>
+</section>
+</main>
+
+<style>
+.nav{position:fixed;left:0;right:0;bottom:0;z-index:30;display:grid;grid-template-columns:repeat(4,1fr);background:var(--bg);border-top:4px solid var(--ink);padding-bottom:env(safe-area-inset-bottom)}
+.nav button{height:60px;border:0;background:none;font-weight:800;font-size:15px;color:var(--sub)}
+.nav button[aria-current=page]{color:var(--ink);box-shadow:inset 0 4px 0 var(--red)}
+.sheet{position:fixed;inset:0;z-index:50;display:none;background:rgba(0,0,0,.45)}
+.sheet.on{display:flex;align-items:flex-end;justify-content:center}
+.panel{width:100%;max-width:560px;background:var(--bg);border-radius:14px 14px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));max-height:92vh;overflow:auto;border-top:4px solid var(--red)}
+.panel h3{margin:0 0 4px;font-size:20px}
+.amt{display:flex;justify-content:space-between;align-items:baseline;margin:12px 0;padding-top:8px;border-top:1px solid var(--line)}
+.amt b{font:800 34px/1 "Archivo",sans-serif;font-stretch:112%}
+.dlg{position:fixed;inset:0;z-index:60;display:none;background:rgba(0,0,0,.45);align-items:center;justify-content:center;padding:20px}
+.dlg.on{display:flex}.dlg>div{background:var(--bg);padding:18px;border-radius:10px;max-width:420px;width:100%}
+</style>
+<nav class="nav" aria-label="画面"><button data-go="start" type="button">期首</button><button data-go="entry" type="button" aria-current="page">記入</button><button data-go="end" type="button">期末</button><button data-go="close" type="button">決算</button></nav>
+
+<div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="shT">
+  <form class="panel" id="shForm">
+    <h3 id="shT">取引</h3><p class="note" id="shHint"></p>
+    <div class="grid2" id="shFields"></div>
+    <div class="amt"><span>金額</span><b class="num" id="shAmt">0</b></div>
+    <div class="row"><button class="btn pri" type="submit">保存</button><button class="btn" type="button" id="shCancel">閉じる</button></div>
+    <div class="row" id="shDelRow"><button class="btn full" type="button" id="shDel" style="border-color:var(--red);color:var(--red)">この取引を削除</button></div>
+  </form>
+</div>
+<div class="dlg" id="dlg" role="alertdialog" aria-modal="true"><div><p id="dlgTxt"></p><div class="row"><button class="btn pri" id="dlgOk" type="button">はい</button><button class="btn" id="dlgNo" type="button">やめる</button></div></div></div>
+
+<script>
+// ===== 戦略MG 計算エンジン（Excel「第N期」シートと同じロジック） =====
+const TYPES = {
+  cashMat:  {label:'材料仕入（現金）', group:'仕入・製造', f:'qp', hint:'材料個数×単価'},
+  crMat:    {label:'材料仕入（買掛）', group:'仕入・製造', f:'qp', hint:'買掛で仕入'},
+  input:    {label:'投入', group:'仕入・製造', f:'qa', defP:2, hint:'材料→仕掛品。投入費を入力'},
+  complete: {label:'完成', group:'仕入・製造', f:'qa', defP:1, hint:'仕掛品→製品。完成費を入力'},
+  cashSale: {label:'売上（現金）', group:'販売', f:'qp'},
+  crSale:   {label:'売上（売掛）', group:'販売', f:'qp'},
+  machine:  {label:'機械工具 購入', group:'機械', f:'ak'},
+  sell:     {label:'機械 売却', group:'機械', f:'aks'},
+  labor:    {label:'労務費', group:'経費', f:'a'},
+  mfg:      {label:'製造経費', group:'経費', f:'a'},
+  sales:    {label:'販売費', group:'経費', f:'a'},
+  admin:    {label:'一般管理費', group:'経費', f:'a'},
+  nonop:    {label:'営業外費用', group:'経費', f:'a', hint:'支払利息など'},
+  rd:       {label:'研究開発費', group:'経費', f:'a'},
+  loan:     {label:'借入', group:'お金', f:'a'},
+  repay:    {label:'借入金返済', group:'お金', f:'a'},
+  capital:  {label:'資本金', group:'お金', f:'a'},
+  insurance:{label:'受取保険金', group:'お金', f:'a'},
+  tax:      {label:'納税', group:'お金', f:'a'},
+  fire:     {label:'火災（材料）', group:'事故', f:'q'},
+  mistake:  {label:'製造ミス（仕掛品）', group:'事故', f:'q'},
+  theft:    {label:'盗難（製品）', group:'事故', f:'q'},
+};
+const KINDS = {small:'小型機械', attach:'アタッチメント', large:'大型機械', other:'その他'};
+// 固定費表 [ワーカー, 機械維持, セールス, 社保] 上段ジュニア・下段シニア, ()内は退職者非補充
+const FC_TABLE = {
+  junior:{1:[[15,10],20,[15,10],10],2:[[17,12],22,[17,12],11],3:[[19,14],24,[19,14],12],4:[[21,16],26,[21,16],13],5:[[23,18],28,[23,18],14]},
+  senior:{1:[[18,12],24,[18,12],12],2:[[20,14],26,[20,14],13],3:[[23,17],29,[23,17],14],4:[[25,19],31,[25,19],16],5:[[28,22],34,[28,22],17]},
+};
+const DEP_RATE = {junior:{small:10,attach:2,large:20}, senior:{small:20,attach:4,large:40}};
+
+const n = v => { const x = Number(v); return isFinite(x) ? x : 0; };
+
+function entryAmount(e){
+  const t = TYPES[e.type]; if(!t) return 0;
+  if(t.f==='qp') return n(e.q)*n(e.p);
+  if(t.f==='q') return 0;
+  return n(e.a);
+}
+// 現金への影響（＋入金 −出金）
+function cashEffect(e){
+  const a = entryAmount(e);
+  switch(e.type){
+    case 'cashSale': case 'sell': case 'loan': case 'capital': case 'insurance': return a;
+    case 'cashMat': case 'input': case 'complete': case 'machine':
+    case 'labor': case 'mfg': case 'sales': case 'admin': case 'nonop': case 'rd':
+    case 'repay': case 'tax': return -a;
+    default: return 0; // 掛取引・事故
+  }
+}
+function fixedCostAmounts(end){
+  const fc = end.fc || {};
+  return {
+    worker: n(fc.w1)*n(fc.wp1) + n(fc.w2)*n(fc.wp2),
+    machine: n(fc.m)*n(fc.mp),
+    salesman: n(fc.s1)*n(fc.sp1) + n(fc.s2)*n(fc.sp2),
+    social: n(fc.so)*n(fc.sop),
+  };
+}
+
+function compute(per){
+  const o = per.opening, st = per.start || {}, end = per.end || {};
+  const E = per.entries || [];
+  const sum = (type, key) => E.filter(e=>e.type===type).reduce((s,e)=> s + (key==='q'? n(e.q) : entryAmount(e)), 0);
+  const S = {}; Object.keys(TYPES).forEach(k=>{ S[k]=sum(k,'amt'); S[k+'Q']=sum(k,'q'); });
+  const fc = fixedCostAmounts(end);
+  const fcEnd = fc.worker+fc.machine+fc.salesman+fc.social;
+
+  // --- 現金（行ごとの残高も） ---
+  const startOut = n(st.interest)+n(st.loanRepay)+n(st.taxOut)+n(st.payOut);
+  const cashAfterStart = n(o.cash) + n(st.recvIn) - startOut;
+  let run = cashAfterStart; const running = [];
+  E.forEach(e=>{ run += cashEffect(e); running.push(run); });
+  const cash = run - fcEnd - n(end.loanRepay);
+  const minCash = Math.min(cashAfterStart, ...running, cash);
+
+  // --- 個数（棚卸） ---
+  const salesQ = S.cashSaleQ + S.crSaleQ;
+  const matInQ = S.cashMatQ + S.crMatQ;
+  const matQ = n(o.mat.q) + matInQ - S.inputQ - S.fireQ;
+  const wipQ = n(o.wip.q) + S.inputQ - S.completeQ - S.mistakeQ;
+  const prodQ = n(o.prod.q) + S.completeQ - salesQ - S.theftQ;
+
+  // --- 原価計算（平均単価は四捨五入） ---
+  const avg = (amt,q)=> q>0 ? Math.round(amt/q) : 0;
+  const matTotal = n(o.mat.a) + S.cashMat + S.crMat;
+  const matAvg = avg(matTotal, n(o.mat.q)+matInQ);
+  const fireCost = matAvg*S.fireQ, matEnd = matAvg*matQ;
+  const inputMatCost = matTotal - fireCost - matEnd;
+
+  const wipTotal = n(o.wip.a) + S.input + inputMatCost;
+  const wipAvg = avg(wipTotal, n(o.wip.q)+S.inputQ);
+  const mistakeCost = wipAvg*S.mistakeQ, wipEnd = wipAvg*wipQ;
+  const mfgCost = wipTotal - mistakeCost - wipEnd;
+
+  const prodTotal = n(o.prod.a) + S.complete + mfgCost;
+  const prodAvg = avg(prodTotal, n(o.prod.q)+S.completeQ);
+  const theftCost = prodAvg*S.theftQ, prodEnd = prodAvg*prodQ;
+  const cogs = prodTotal - theftCost - prodEnd;
+
+  // --- 固定資産台帳 ---
+  const assets = Object.keys(KINDS).map(k=>{
+    const prior = n((o.assets||{})[k]);
+    const buy = E.filter(e=>e.type==='machine' && (e.k||'small')===k).reduce((s,e)=>s+n(e.a),0);
+    const soldBook = E.filter(e=>e.type==='sell' && (e.k||'small')===k).reduce((s,e)=>s+n(e.b),0);
+    const dep = n((end.dep||{})[k]);
+    return {k, name:KINDS[k], prior, buy, soldBook, dep, end: prior+buy-soldBook-dep};
+  });
+  const A = assets.reduce((t,a)=>({prior:t.prior+a.prior,buy:t.buy+a.buy,soldBook:t.soldBook+a.soldBook,dep:t.dep+a.dep,end:t.end+a.end}),{prior:0,buy:0,soldBook:0,dep:0,end:0});
+  const saleGain = S.sell - A.soldBook;
+
+  // --- 売掛・買掛・借入 ---
+  const recv = n(o.recv) - n(st.recvIn) + S.crSale;
+  const pay = n(o.pay) - n(st.payOut) + S.crMat;
+  const repayTotal = n(st.loanRepay) + S.repay + n(end.loanRepay);
+  const loan = n(o.loan) + S.loan - repayTotal;
+
+  // --- 固定費（F） ---
+  const F = {
+    dep: A.dep,
+    labor: S.labor + fc.worker,
+    mfg: S.mfg + fc.machine,
+    sales: S.sales + fc.salesman,
+    admin: S.admin + fc.social,
+    nonop: S.nonop + n(st.interest),
+    rd: S.rd,
+  };
+  F.mfgFixed = F.dep + F.labor + F.mfg;
+  F.total = F.dep+F.labor+F.mfg+F.sales+F.admin+F.nonop+F.rd;
+
+  // --- STRAC（変動損益計算書） ---
+  const PQ = S.cashSale + S.crSale;
+  const VQ = cogs, MQ = PQ - VQ, G = MQ - F.total;
+  const special = -fireCost - mistakeCost - theftCost + saleGain + S.insurance;
+  const pretax = G + special;
+  const re0 = n(o.re);
+  let taxRaw;
+  if(pretax<0) taxRaw=0;
+  else if(pretax+re0<0) taxRaw=0;
+  else if(re0>=0) taxRaw=pretax*0.5;
+  else taxRaw=(pretax+re0)*0.5;
+  const taxNew = Math.ceil(taxRaw - 1e-9);
+  const net = pretax - taxNew;
+  const re = re0 + net;
+  const taxPaid = n(st.taxOut) + S.tax;
+  const unpaidTax = n(o.tax) - taxPaid + taxNew;
+  const capital = n(o.capital) + S.capital;
+
+  // --- B/S ---
+  const curAssets = cash + recv + matEnd + wipEnd + prodEnd;
+  const totalAssets = curAssets + A.end;
+  const liab = pay + loan + unpaidTax;
+  const equity = capital + re;
+
+  // --- C/F（間接法） ---
+  const cfOp = pretax + A.dep - saleGain + (n(o.mat.a)-matEnd) + (n(o.wip.a)-wipEnd) + (n(o.prod.a)-prodEnd)
+             + (n(o.recv)-recv) + (pay-n(o.pay)) - taxPaid;
+  const cfInv = -A.buy + S.sell;
+  const cfFin = S.capital + S.loan - repayTotal;
+
+  return {
+    S, fc, fcEnd, cashAfterStart, running, cash, minCash,
+    qty:{salesQ, matQ, wipQ, prodQ},
+    cost:{matTotal, matAvg, fireCost, matEnd, inputMatCost, wipTotal, wipAvg, mistakeCost, wipEnd, mfgCost, prodTotal, prodAvg, theftCost, prodEnd, cogs},
+    assets, A, saleGain, recv, pay, loan, F,
+    strac:{PQ, VQ, MQ, F:F.total, G, Q:salesQ, P: salesQ? PQ/salesQ:0, V: salesQ? VQ/salesQ:0, M: salesQ? MQ/salesQ:0,
+           vRate: PQ? VQ/PQ:0, mRate: PQ? MQ/PQ:0, bep: MQ? F.total/MQ:0},
+    special, pretax, taxRaw, taxNew, net, re0, re, taxPaid, unpaidTax, capital,
+    bs:{curAssets, totalAssets, liab, equity, total2: liab+equity, ok: Math.abs(totalAssets-(liab+equity))<0.001},
+    cf:{op:cfOp, inv:cfInv, free:cfOp+cfInv, fin:cfFin, total:cfOp+cfInv+cfFin, delta: cash-n(o.cash)},
+  };
+}
+
+function closingToOpening(c){
+  const assets = {}; c.assets.forEach(a=>assets[a.k]=a.end);
+  return { cash:c.cash, recv:c.recv, pay:c.pay, loan:c.loan, tax:c.unpaidTax, capital:c.capital, re:c.re,
+    mat:{q:c.qty.matQ, a:c.cost.matEnd}, wip:{q:c.qty.wipQ, a:c.cost.wipEnd}, prod:{q:c.qty.prodQ, a:c.cost.prodEnd}, assets };
+}
+if(typeof module!=='undefined') module.exports = {compute, closingToOpening, TYPES};
+
+// ===== 振り返り：5項目の自動採点 =====
+const ITEMS = {
+  mq:  {name:'利益率', ask:'値上げに強い？', q:'売上のうち、材料などの変動費を引いて何割残った？（付加価値率）',
+        crit:'◎60%以上　○50%以上　△40%以上　×40%未満',
+        stock:'決算書の「売上総利益率」にあたる。高い会社は安売りしなくても売れる＝ブランド力や競争力がある。'},
+  bep: {name:'固定費の重さ', ask:'不景気に耐えられる？', q:'売上の何%で利益ゼロになる？（損益分岐点比率）',
+        crit:'◎80%未満　○90%未満　△100%未満　×100%以上（赤字）',
+        stock:'固定費が重い会社は、売上が少し落ちるだけで利益が大きく減る。景気に左右されやすい株。', real:true},
+  cf:  {name:'営業CF', ask:'利益が現金になってる？', q:'本業で現金は増えた？',
+        crit:'◎営業CFが利益以上　○営業CFがプラス　△黒字なのに営業CFがマイナス　×赤字で営業CFもマイナス',
+        stock:'利益が出ているのに営業CFがマイナスの会社は要注意。「黒字倒産」や粉飾のサインになることも。'},
+  wc:  {name:'在庫・売掛金', ask:'ため込んでない？', q:'在庫と売掛金は売上の何%？',
+        crit:'◎30%未満　○45%未満　△60%未満　×60%以上',
+        stock:'在庫や売掛金が急に増えた会社は、売れ残りや代金の回収遅れの可能性。決算短信で前年と比べる。'},
+  eq:  {name:'自己資本比率', ask:'潰れにくい？', q:'会社の財産のうち、返さなくていいお金は何%？',
+        crit:'◎50%以上　○40%以上　△20%以上　×20%未満',
+        stock:'借金頼みの会社はピンチに弱い。自己資本比率が高いほど不況でも潰れにくい。', real:true},
+};
+const PERIOD_ITEMS = {0:['mq'], 1:['mq','bep'], 2:['mq','bep','cf','wc'], 3:['mq','bep','cf','wc','eq']};
+const PERIOD_THEME = {
+  0:'売上と利益の違いに慣れよう',
+  1:'あと何個売れなかったら赤字だったかを知ろう',
+  2:'黒字なのにお金がない、を知ろう',
+  3:'投資家の目で、自分の会社を判定しよう',
+};
+function grades(c){
+  const s = c.strac, pctv = v => (v*100).toFixed(1)+'%';
+  const g4 = (v, a, b, d) => v>=a?'◎':v>=b?'○':v>=d?'△':'×';
+  const out = {};
+  out.mq = {grade: s.PQ? g4(s.mRate,.6,.5,.4):'×', value:'付加価値率 '+pctv(s.mRate)};
+  const bep = s.MQ>0 ? s.F/s.MQ : Infinity;
+  const safeQ = s.M>0 ? Math.floor(s.G/s.M)+1 : 0;
+  out.bep = {grade: bep<.8?'◎':bep<.9?'○':bep<1?'△':'×', value:'損益分岐点比率 '+(isFinite(bep)?pctv(bep):'—'),
+    extra: s.G>0 ? `あと${safeQ}個売れなかったら赤字でした` : `あと${s.M>0?Math.ceil(-s.G/s.M):'—'}個多く売れていたら黒字でした`};
+  const op = c.cf.op, pre = c.pretax;
+  out.cf = {grade: op>0 && op>=pre ? '◎' : op>0 ? '○' : pre>0 ? '△' : '×', value:`営業CF ${Math.round(op)}／税引前利益 ${Math.round(pre)}`};
+  const wc = (c.cost.matEnd + c.cost.wipEnd + c.cost.prodEnd + c.recv);
+  const wr = s.PQ ? wc/s.PQ : Infinity;
+  out.wc = {grade: wr<.3?'◎':wr<.45?'○':wr<.6?'△':'×', value:`在庫＋売掛金 ${Math.round(wc)}（売上の${isFinite(wr)?pctv(wr):'—'}）`};
+  const er = c.bs.totalAssets>0 ? c.bs.equity/c.bs.totalAssets : 0;
+  out.eq = {grade: g4(er,.5,.4,.2), value:'自己資本比率 '+pctv(er)};
+  return out;
+}
+if(typeof module!=='undefined') module.exports.grades = grades;
+
+</script>
+<script>
+{
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = v => { const x = Math.round((+v||0)*10)/10; return x.toLocaleString('ja-JP'); };
+const pct = v => (isFinite(v)? (v*100).toFixed(1) : '0.0') + '%';
+const KEY = 'strategy-mg-v1';
+const blankPer = i => ({auto: i>0, opening:{cash:0,recv:0,pay:0,loan:0,tax:0,capital:0,re:0,mat:{q:0,a:0},wip:{q:0,a:0},prod:{q:0,a:0},assets:{}}, start:{}, entries:[], end:{fc:{},dep:{}}, closed:false});
+const blank = () => ({v:1, rule:'junior', cur:0, savedAt:0, periods:[0,1,2,3].map(blankPer)});
+let S = blank(), view = 'entry';
+try { const j = JSON.parse(localStorage.getItem(KEY)); if (j && j.periods) S = j; } catch(e) {}
+const fix = () => { S.periods = S.periods.slice(0,4); if (S.cur>3) S.cur = 3; };
+fix();
+
+// ---- 期ごとの計算（前期の決算から自動繰越） ----
+function openingOf(i){
+  const p = S.periods[i];
+  if (i>0 && p.auto) return closingToOpening(calc(i-1));
+  return p.opening;
+}
+function resolved(i){
+  const p = S.periods[i], o = openingOf(i), st = p.start || {};
+  const pick = (k, d) => (st[k] === '' || st[k] == null) ? d : st[k];
+  const start = {recvIn:pick('recvIn',o.recv), payOut:pick('payOut',o.pay), taxOut:pick('taxOut',o.tax), interest:pick('interest',0), loanRepay:pick('loanRepay',0)};
+  const end = JSON.parse(JSON.stringify(p.end||{})); end.fc = fcWithPrices(i, end.fc||{});
+  return {opening:o, start, entries:p.entries, end};
+}
+function fcWithPrices(i, fc){
+  const t = FC_TABLE[S.rule][Math.min(i+1,5)];
+  return {...fc, wp1:fc.wp1||t[0][0], wp2:fc.wp2||t[0][1], mp:fc.mp||t[1], sp1:fc.sp1||t[2][0], sp2:fc.sp2||t[2][1], sop:fc.sop||t[3]};
+}
+const calc = i => compute(resolved(i));
+const P = () => S.periods[S.cur];
+
+// ---- 保存（端末＋クラウド） ----
+let db = null, uid = null, saveTimer = null, writing = false, again = false;
+function save(){
+  S.savedAt = Date.now();
+  try { localStorage.setItem(KEY, JSON.stringify(S)); } catch(e) {}
+  clearTimeout(saveTimer); saveTimer = setTimeout(push, 1200);
+}
+async function push(){
+  if (!db || !uid) return;
+  if (writing) { again = true; return; }
+  writing = true;
+  try { await db.doc('data/users/'+uid+'/mg').set({json: JSON.stringify(S), savedAt: S.savedAt}); $('#syncNote').textContent = '記入した内容はあなたのアカウントに自動保存されます（スマホとPCで同じデータ）。'; }
+  catch(e) { $('#syncNote').textContent = 'クラウド保存に失敗しました。この端末には保存されています。'; }
+  writing = false; if (again) { again = false; push(); }
+}
+(async () => {
+  try {
+    const [d, u] = await Promise.all([claude.use('db'), claude.use('user')]);
+    if (!d || !u) return; uid = await u.id(); if (!uid) return; db = d;
+    const snap = await db.doc('data/users/'+uid+'/mg').get();
+    if (snap.exists) { const r = snap.data(); if (r.savedAt > (S.savedAt||0)) { S = JSON.parse(r.json); fix(); render(); } else if (r.savedAt < S.savedAt) push(); }
+    else if (S.savedAt) push();
+    $('#syncNote').textContent = '記入した内容はあなたのアカウントに自動保存されます（スマホとPCで同じデータ）。';
+  } catch(e) {}
+})();
+
+// ---- 汎用：data-p バインド ----
+function getPath(obj, path){ return path.split('.').reduce((o,k)=> o==null? undefined : o[k], obj); }
+function setPath(obj, path, v){ const ks = path.split('.'); let o = obj; ks.slice(0,-1).forEach(k=>{ if (o[k]==null || typeof o[k]!=='object') o[k]={}; o=o[k]; }); o[ks.at(-1)] = v; }
+document.addEventListener('input', e => {
+  const el = e.target; if (!el.dataset || !el.dataset.p) return;
+  setPath(P(), el.dataset.p, el.value === '' ? '' : Number(el.value));
+  save(); refresh();
+});
+const inp = (path, label, ph='0') => { const v = getPath(P(), path); return `<label class="f">${label}<input inputmode="numeric" data-p="${path}" value="${v===''||v==null?'':esc(v)}" placeholder="${esc(ph)}"></label>`; };
+
+// ---- 期・ルール ----
+function renderPers(){
+  $('#pers').innerHTML = S.periods.map((p,i)=>`<button type="button" data-per="${i}" aria-pressed="${i===S.cur}" class="${p.closed?'done':''}">第${i+1}期</button>`).join('');
+  $('#ruleBtn').textContent = S.rule==='junior' ? 'ジュニア' : 'シニア';
+}
+$('#pers').addEventListener('click', e => { const b = e.target.closest('[data-per]'); if (!b) return; S.cur = +b.dataset.per; save(); render(); });
+$('#ruleBtn').addEventListener('click', () => { S.rule = S.rule==='junior' ? 'senior' : 'junior'; save(); render(); });
+
+// ---- ヘッダーの残高 ----
+function renderStat(c){
+  const d = $('#stat').children;
+  d[0].querySelector('b').textContent = fmt(c.cash); d[0].className = 'cash' + (c.minCash<0 ? ' neg':'');
+  d[1].querySelector('b').textContent = fmt(c.qty.matQ); d[2].querySelector('b').textContent = fmt(c.qty.wipQ); d[3].querySelector('b').textContent = fmt(c.qty.prodQ);
+  [1,2,3].forEach(k=> d[k].className = (d[k].querySelector('b').textContent.startsWith('-')?'neg':''));
+}
+
+// ---- 期首 ----
+function renderStart(){
+  const i = S.cur, p = P(), o = openingOf(i);
+  $('#startTitle').textContent = `第${i+1}期 期首`;
+  $('#autoWrap').style.display = i===0 ? 'none' : 'block';
+  document.querySelectorAll('[data-auto]').forEach(b=> b.setAttribute('aria-pressed', String((b.dataset.auto==='1') === !!p.auto)));
+  $('#autoNote').textContent = i===0 ? '' : p.auto ? `第${i}期の決算の数字が入っています。データが消えた時は「自分で入力する」を押して、前期のPDFの数字を入れてください。` : '下の欄に前期の決算書（PDF）の数字を入れてください。';
+  const F = [['cash','現金'],['recv','売掛金'],['pay','買掛金'],['loan','借入金'],['tax','未払法人税等'],['capital','資本金'],['re','繰越利益剰余金'],['mat.q','材料（個）'],['mat.a','材料（金額）'],['wip.q','仕掛品（個）'],['wip.a','仕掛品（金額）'],['prod.q','製品（個）'],['prod.a','製品（金額）'],...Object.keys(KINDS).map(k=>['assets.'+k, KINDS[k]+'（簿価）'])];
+  $('#openFields').innerHTML = (i>0 && p.auto)
+    ? F.map(([k,l])=>`<label class="f">${l}<input class="num" value="${fmt(getPath(o,k)||0)}" disabled></label>`).join('')
+    : F.map(([k,l])=>inp('opening.'+k, l)).join('');
+  const r = resolved(i).start;
+  $('#startFields').innerHTML = [['recvIn','売掛金 入金'],['payOut','買掛金 支払'],['taxOut','納税'],['interest','支払利息（営業外費用）'],['loanRepay','借入金 返済']]
+    .map(([k,l])=>inp('start.'+k, l, String(r[k]))).join('');
+}
+$('#autoWrap').addEventListener('click', e => {
+  const b = e.target.closest('[data-auto]'); if (!b) return; const p = P(), on = b.dataset.auto==='1';
+  if (on === !!p.auto) return;
+  if (!on) p.opening = JSON.parse(JSON.stringify(openingOf(S.cur)));
+  p.auto = on; save(); render();
+});
+
+// ---- 記入 ----
+function renderTypes(){
+  const groups = {}; Object.entries(TYPES).forEach(([k,t])=> (groups[t.group] ||= []).push([k,t]));
+  $('#types').innerHTML = Object.entries(groups).map(([g,arr])=>`<h3>${g}</h3><div class="tg ${g==='事故'?'acc':''}">${arr.map(([k,t])=>`<button type="button" data-type="${k}">${t.label}</button>`).join('')}</div>`).join('');
+}
+$('#types').addEventListener('click', e => { const b = e.target.closest('[data-type]'); if (b) openSheet(b.dataset.type, -1); });
+function desc(e){
+  const t = TYPES[e.type];
+  if (t.f==='qp') return `${fmt(e.q)}個 × @${fmt(e.p)}`;
+  if (t.f==='qa') return `${fmt(e.q)}個`;
+  if (t.f==='q') return `${fmt(e.q)}個`;
+  if (t.f==='ak') return KINDS[e.k||'small'];
+  if (t.f==='aks') return `${KINDS[e.k||'small']}（簿価 ${fmt(e.b)}）`;
+  return '';
+}
+function renderList(c){
+  const E = P().entries, r = resolved(S.cur);
+  const head = `<div class="ent fixed"><span class="no">首</span><span><span class="t">期首処理</span><span class="d">売掛入金 ${fmt(r.start.recvIn)}／支払 ${fmt(+r.start.payOut + +r.start.taxOut + +r.start.interest + +r.start.loanRepay)}</span></span><span class="c"><b>&nbsp;</b><small>残 ${fmt(c.cashAfterStart)}</small></span></div>`;
+  const rows = E.map((e,k)=>{
+    const ce = cashEffect(e), amt = entryAmount(e), bal = c.running[k];
+    const sign = ce>0 ? `<b class="in num">+${fmt(ce)}</b>` : ce<0 ? `<b class="out num">−${fmt(-ce)}</b>` : `<b class="num">${amt?fmt(amt):'—'}</b>`;
+    return `<button type="button" class="ent ${bal<0?'neg':''}" data-i="${k}"><span class="no">${esc(e.no||k+1)}</span><span><span class="t">${TYPES[e.type].label}</span><span class="d">${esc(desc(e))}${e.memo?' ・'+esc(e.memo):''}</span></span><span class="c">${sign}<small class="num">残 ${fmt(bal)}</small></span></button>`;
+  }).join('');
+  const tail = `<div class="ent fixed"><span class="no">末</span><span><span class="t">期末処理</span><span class="d">固定費 ${fmt(c.fcEnd)}／返済 ${fmt(+(P().end.loanRepay||0))}</span></span><span class="c"><b>&nbsp;</b><small class="num">残 ${fmt(c.cash)}</small></span></div>`;
+  $('#list').innerHTML = head + (E.length ? rows : `<div class="empty">上のボタンから取引を記入してください</div>`) + tail;
+  $('#entryTitle').textContent = `第${S.cur+1}期 記入`;
+}
+$('#list').addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) { const en = P().entries[+b.dataset.i]; openSheet(en.type, +b.dataset.i); } });
+
+// ---- 入力シート ----
+let sh = {type:null, idx:-1, aTouched:false};
+function openSheet(type, idx){
+  const t = TYPES[type], e = idx>=0 ? P().entries[idx] : {type, no: nextNo(), k:'small'};
+  sh = {type, idx, aTouched: idx>=0};
+  $('#shT').textContent = t.label; $('#shHint').textContent = t.hint || '';
+  const fld = (k,l,v)=>`<label class="f">${l}<input inputmode="numeric" name="${k}" value="${v==null?'':esc(v)}"></label>`;
+  const kinds = `<label class="f">種類<select name="k">${Object.entries(KINDS).map(([k,l])=>`<option value="${k}" ${e.k===k?'selected':''}>${l}</option>`).join('')}</select></label>`;
+  let h = fld('no','行No.',e.no);
+  if (t.f==='qp') h += fld('q','個数',e.q) + fld('p','単価',e.p);
+  if (t.f==='qa') h += fld('q','個数',e.q) + fld('a', type==='input'?'投入費':'完成費', e.a);
+  if (t.f==='q') h += fld('q','個数',e.q);
+  if (t.f==='a') h += fld('a','金額',e.a);
+  if (t.f==='ak') h += kinds + fld('a','購入額',e.a);
+  if (t.f==='aks') h += kinds + fld('a','売却額',e.a) + fld('b','期首簿価',e.b);
+  h += `<label class="f" style="grid-column:1/-1">メモ<input name="memo" value="${esc(e.memo||'')}" style="font-size:16px"></label>`;
+  $('#shFields').innerHTML = h; $('#shDelRow').style.display = idx>=0 ? 'flex' : 'none';
+  $('#sheet').classList.add('on'); updAmt();
+  const first = $('#shFields').querySelector('[name=q],[name=a]'); if (first) setTimeout(()=>first.focus(), 60);
+}
+function nextNo(){ const E = P().entries; return E.length ? (+E.at(-1).no || E.length) + 1 : 1; }
+function readSheet(){
+  const f = new FormData($('#shForm')), o = {type: sh.type};
+  for (const [k,v] of f) o[k] = (k==='memo'||k==='k') ? v : (v===''? '' : Number(v));
+  return o;
+}
+function updAmt(){
+  const o = readSheet(), t = TYPES[sh.type];
+  if (t.f==='qa' && !sh.aTouched) { const a = $('#shFields [name=a]'); a.value = o.q===''? '' : n(o.q)*t.defP; o.a = a.value; }
+  $('#shAmt').textContent = t.f==='q' ? '—' : fmt(entryAmount(o));
+}
+$('#shFields').addEventListener('input', e => { if (e.target.name==='a') sh.aTouched = true; updAmt(); });
+$('#shForm').addEventListener('submit', e => {
+  e.preventDefault(); const o = readSheet(); const E = P().entries;
+  if (sh.idx>=0) E[sh.idx] = o; else E.push(o);
+  closeSheet(); save(); refresh();
+});
+const closeSheet = () => $('#sheet').classList.remove('on');
+$('#shCancel').addEventListener('click', closeSheet);
+$('#sheet').addEventListener('click', e => { if (e.target.id==='sheet') closeSheet(); });
+$('#shDel').addEventListener('click', () => { P().entries.splice(sh.idx,1); closeSheet(); save(); refresh(); });
+
+// ---- 期末 ----
+function renderEnd(c){
+  const i = S.cur, fc = fcWithPrices(i, P().end.fc||{});
+  $('#endTitle').textContent = `第${i+1}期 期末処理`; $('#ruleName').textContent = S.rule==='junior'?'ジュニア':'シニア';
+  const item = (title, amt, body) => `<div class="fc"><b><span>${title}</span><span class="num">${fmt(amt)}</span></b><div class="grid2">${body}</div></div>`;
+  $('#fcFields').innerHTML =
+    item('ワーカー給料（労務費）', c.fc.worker, inp('end.fc.w1',`人数（@${fc.wp1}）`) + inp('end.fc.w2',`非補充（@${fc.wp2}）`)) +
+    item('機械維持費（製造経費）', c.fc.machine, inp('end.fc.m',`台数（@${fc.mp}）`)) +
+    item('セールス給料（販売費）', c.fc.salesman, inp('end.fc.s1',`人数（@${fc.sp1}）`) + inp('end.fc.s2',`非補充（@${fc.sp2}）`)) +
+    item('社会保険料等（一般管理費）', c.fc.social, inp('end.fc.so',`期中最大人数（@${fc.sop}）`));
+  $('#fcTotal').textContent = fmt(c.fcEnd);
+  const d = DEP_RATE[S.rule];
+  $('#depHint').textContent = `1台あたり：小型機械 ${d.small}、アタッチメント ${d.attach}、大型機械 ${d.large}`;
+  $('#depFields').innerHTML = Object.keys(KINDS).map(k=>inp('end.dep.'+k, KINDS[k])).join('');
+  const lr = document.querySelector('[data-p="end.loanRepay"]'); const v = P().end.loanRepay; if (document.activeElement!==lr) lr.value = v==null?'':v;
+}
+
+// ---- 決算書 ----
+function tbl(rows){ return `<table>${rows.map(r=> `<tr class="${r[2]||''}"><td>${r[0]}</td><td class="n">${fmt(r[1])}</td></tr>`).join('')}</table>`; }
+function renderReport(c){
+  const i = S.cur, s = c.strac, r = resolved(i);
+  const tot = Math.max(s.PQ, s.VQ + s.F + Math.max(s.G,0), 1);
+  const h = v => Math.max(0, v/tot*100);
+  const checks = [
+    c.bs.ok ? ['ok','貸借対照表：資産と負債・純資産が一致しています'] : ['ng',`貸借対照表が ${fmt(c.bs.totalAssets - c.bs.total2)} ずれています。記入を見直してください`],
+    Math.abs(c.cf.total - c.cf.delta) < .001 ? ['ok','キャッシュフロー：現金の増減と一致しています'] : ['ng','キャッシュフローと現金の増減が一致しません'],
+    c.minCash < 0 ? ['ng',`期中に現金がマイナスになっています（最小 ${fmt(c.minCash)}）`] : null,
+    (c.qty.matQ<0||c.qty.wipQ<0||c.qty.prodQ<0) ? ['ng','在庫の個数がマイナスになっています'] : null,
+  ].filter(Boolean);
+  $('#report').innerHTML = `
+  <div class="sec"><h2 style="font-size:26px">第${i+1}期 決算書</h2>
+    <div class="kpi"><div><small>売上高 PQ</small><b class="num">${fmt(s.PQ)}</b></div><div><small>経常利益 G</small><b class="num" style="color:${s.G<0?'var(--red)':'inherit'}">${fmt(s.G)}</b></div><div><small>期末現金</small><b class="num">${fmt(c.cash)}</b></div>
+    <div><small>販売個数 Q</small><b class="num">${fmt(s.Q)}</b></div><div><small>平均売価 P</small><b class="num">${fmt(s.P)}</b></div><div><small>自己資本</small><b class="num">${fmt(c.bs.equity)}</b></div></div>
+    <div class="chk" style="margin-top:10px">${checks.map(([k,t])=>`<div class="msg ${k==='ok'?'ok':''}">${t}</div>`).join('')}</div></div>
+
+  ${reflSec(c)}
+  <div class="sec"><h2>戦略会計 STRAC（変動損益）</h2>
+    <div class="box"><div><div class="cell cPQ"><small>売上高 PQ</small><b class="num">${fmt(s.PQ)}</b><small>${fmt(s.Q)}個 × @${fmt(s.P)}</small></div></div>
+      <div><div class="cell cVQ" style="flex:0 0 max(46px,${h(s.VQ)}%)"><small>変動費 VQ</small><b class="num">${fmt(s.VQ)}</b></div>
+      <div class="cell cF" style="flex:0 0 max(46px,${h(s.F)}%)"><small>固定費 F</small><b class="num">${fmt(s.F)}</b></div>
+      <div class="cell cG ${s.G<0?'loss':''}" style="flex:1 1 ${h(Math.abs(s.G))}%"><small>${s.G<0?'経常損失':'経常利益'} G</small><b class="num">${fmt(s.G)}</b></div></div></div>
+    <table><tr><th></th><th class="n">全体</th><th class="n">1個あたり</th></tr>
+      <tr><td>売上 P／PQ</td><td class="n">${fmt(s.PQ)}</td><td class="n">${fmt(s.P)}</td></tr>
+      <tr><td>変動費 V／VQ</td><td class="n">${fmt(s.VQ)}</td><td class="n">${fmt(s.V)}</td></tr>
+      <tr><td>付加価値 M／MQ</td><td class="n">${fmt(s.MQ)}</td><td class="n">${fmt(s.M)}</td></tr>
+      <tr><td>固定費 F</td><td class="n">${fmt(s.F)}</td><td class="n"></td></tr>
+      <tr class="t"><td>経常利益 G</td><td class="n">${fmt(s.G)}</td><td class="n"></td></tr></table>
+    <table style="margin-top:8px"><tr><td>原価率（変動費率）</td><td class="n">${pct(s.vRate)}</td></tr><tr><td>粗利率（付加価値率）</td><td class="n">${pct(s.mRate)}</td></tr><tr><td>損益分岐点比率</td><td class="n">${pct(s.bep)}</td></tr></table></div>
+
+  <div class="sec"><h2>固定費の内訳</h2>${tbl([['減価償却費',c.F.dep],['労務費',c.F.labor],['製造経費',c.F.mfg],['（製造固定費）',c.F.mfgFixed],['販売費',c.F.sales],['一般管理費',c.F.admin],['営業外費用',c.F.nonop],['研究開発費',c.F.rd],['固定費合計',c.F.total,'t']])}</div>
+
+  <div class="sec"><h2>損益と税金</h2>${tbl([['経常利益',s.G],['特別損益（事故・売却損益・保険金）',c.special],['税引前当期純利益',c.pretax,'t'],['法人税等（切上げ）',c.taxNew],['当期純利益',c.net,'t'],['前期繰越利益剰余金',c.re0],['次期繰越利益剰余金',c.re,'t']])}</div>
+
+  <div class="sec"><h2>貸借対照表 B/S</h2><div class="bs">
+    ${tbl([['現金',c.cash],['売掛金',c.recv],['材料',c.cost.matEnd],['仕掛品',c.cost.wipEnd],['製品',c.cost.prodEnd],['流動資産',c.bs.curAssets,'t'],['固定資産',c.A.end],['資産合計',c.bs.totalAssets,'t']])}
+    ${tbl([['買掛金',c.pay],['借入金',c.loan],['未払法人税等',c.unpaidTax],['負債合計',c.bs.liab,'t'],['資本金',c.capital],['繰越利益剰余金',c.re],['純資産合計',c.bs.equity,'t'],['負債・純資産',c.bs.total2,'t']])}</div></div>
+
+  <div class="sec"><h2>キャッシュフロー C/F</h2>${tbl([['営業CF',c.cf.op,'t'],['投資CF',c.cf.inv],['フリーCF',c.cf.free,'t'],['財務CF',c.cf.fin],['当期CF',c.cf.total,'t'],['現金の増減（確認）',c.cf.delta]])}</div>
+
+  <div class="sec"><h2>棚卸と原価計算</h2><div class="scroll"><table>
+    <tr><th></th><th class="n">期首</th><th class="n">受入</th><th class="n">事故</th><th class="n">期末</th><th class="n">平均単価</th></tr>
+    <tr><td>材料（個）</td><td class="n">${fmt(r.opening.mat.q)}</td><td class="n">${fmt(c.S.cashMatQ+c.S.crMatQ)}</td><td class="n">${fmt(c.S.fireQ)}</td><td class="n">${fmt(c.qty.matQ)}</td><td class="n">${fmt(c.cost.matAvg)}</td></tr>
+    <tr><td>仕掛品（個）</td><td class="n">${fmt(r.opening.wip.q)}</td><td class="n">${fmt(c.S.inputQ)}</td><td class="n">${fmt(c.S.mistakeQ)}</td><td class="n">${fmt(c.qty.wipQ)}</td><td class="n">${fmt(c.cost.wipAvg)}</td></tr>
+    <tr><td>製品（個）</td><td class="n">${fmt(r.opening.prod.q)}</td><td class="n">${fmt(c.S.completeQ)}</td><td class="n">${fmt(c.S.theftQ)}</td><td class="n">${fmt(c.qty.prodQ)}</td><td class="n">${fmt(c.cost.prodAvg)}</td></tr></table></div>
+    ${tbl([['投入材料費',c.cost.inputMatCost],['当期製品製造原価',c.cost.mfgCost],['売上原価',c.cost.cogs,'t']])}</div>
+
+  <div class="sec"><h2>固定資産台帳</h2><div class="scroll"><table><tr><th>種類</th><th class="n">前期繰越</th><th class="n">購入</th><th class="n">売却簿価</th><th class="n">償却</th><th class="n">次期繰越</th></tr>
+    ${c.assets.filter(a=>a.prior||a.buy||a.soldBook||a.dep||a.end).map(a=>`<tr><td>${a.name}</td><td class="n">${fmt(a.prior)}</td><td class="n">${fmt(a.buy)}</td><td class="n">${fmt(a.soldBook)}</td><td class="n">${fmt(a.dep)}</td><td class="n">${fmt(a.end)}</td></tr>`).join('')}
+    <tr class="t"><td>合計</td><td class="n">${fmt(c.A.prior)}</td><td class="n">${fmt(c.A.buy)}</td><td class="n">${fmt(c.A.soldBook)}</td><td class="n">${fmt(c.A.dep)}</td><td class="n">${fmt(c.A.end)}</td></tr></table></div></div>
+
+  <div class="sec"><h2>取引の記録</h2><div class="scroll"><table><tr><th>No.</th><th>取引</th><th>内容</th><th class="n">現金</th><th class="n">残高</th></tr>
+    <tr><td>首</td><td>期首処理</td><td></td><td class="n"></td><td class="n">${fmt(c.cashAfterStart)}</td></tr>
+    ${P().entries.map((e,k)=>`<tr><td>${esc(e.no||k+1)}</td><td>${TYPES[e.type].label}</td><td>${esc(desc(e))}${e.memo?' '+esc(e.memo):''}</td><td class="n">${cashEffect(e)?fmt(cashEffect(e)):''}</td><td class="n">${fmt(c.running[k])}</td></tr>`).join('')}
+    <tr><td>末</td><td>期末処理</td><td>固定費・返済</td><td class="n">${fmt(-(c.fcEnd + +(P().end.loanRepay||0)))}</td><td class="n">${fmt(c.cash)}</td></tr></table></div></div>`;
+  $('#nextBtn').style.display = i<3 ? '' : 'none';
+}
+
+
+// ---- 振り返り（予想→答え合わせ） ----
+function rfOf(){ const p = P(); return p.refl ||= {pred:{}, shown:false, verdict:'', reason:''}; }
+function renderRefl(c){
+  const i = S.cur, keys = PERIOD_ITEMS[i], rf = rfOf(), G = grades(c), last = i===3;
+  const all = keys.every(k=>rf.pred[k]);
+  const card = k => {
+    const it = ITEMS[k], g = G[k], pr = rf.pred[k];
+    const buttons = `<div class="gb">${['◎','○','△','×'].map(x=>`<button type="button" data-pred="${k}" data-v="${x}" aria-pressed="${pr===x}">${x}</button>`).join('')}</div>`;
+    const res = rf.shown ? `<div class="res ${pr!==g.grade?'miss':''}"><span><span class="lb">予想</span><br><span class="gr">${esc(pr||'—')}</span></span><span><span class="lb">実際</span><br><span class="gr">${g.grade}</span></span><span>${pr===g.grade?'予想どおり！':'<b style="color:var(--red)">ズレあり</b>'}<br><span class="num" style="font-size:14px">${esc(g.value)}</span></span>
+      ${g.extra?`<p><b>${esc(g.extra)}</b></p>`:''}<p class="st">株で言うと：${it.stock}</p>${it.real?'<p class="real">この基準は、実際の会社の決算書でもほぼそのまま使えます</p>':''}</div><div class="crit">基準：${it.crit}</div>` : `<div class="crit">基準：${it.crit}</div>`;
+    return `<div class="it"><b class="nm">${it.name}</b>　<span class="note">${it.ask}</span><div class="q">${it.q}</div>${buttons}${res}</div>`;
+  };
+  const hits = keys.filter(k=>rf.pred[k]===G[k].grade).length;
+  let html = `<div class="rf"><span class="note">第${i+1}期の振り返り</span><h2>${PERIOD_THEME[i]}</h2>
+    <p class="note">まず自分の会社を ◎○△× で予想してから、答え合わせをしよう。</p>${keys.map(card).join('')}`;
+  if (!rf.shown) html += `<div class="row"><button class="btn pri full" type="button" id="rfShow" ${all?'':'disabled style="opacity:.4"'}>答え合わせ</button></div>${all?'':'<p class="note">全部の項目を予想すると押せます。</p>'}`;
+  else {
+    html += `<div class="msg ${hits===keys.length?'ok':''}">${keys.length}項目中 <b>${hits}</b> 項目が予想どおり。${hits<keys.length?'ズレた項目を担当と話してみよう。':'自分の会社がよく見えています！'}</div>`;
+    if (last) html += `<div class="tip"><b>実際の株を見るときは</b><p>まずは<b>損益分岐点比率</b>と<b>自己資本比率</b>の2つを見よう。この2つは業界が違ってもほぼ同じ基準で判断できます。</p><p class="note">利益率・営業CF・在庫と売掛金は業界によって普通の水準が違うので、同じ業界の会社や、その会社の前の年と比べて見ます。</p></div>
+      <h3>この会社の株、買いますか？</h3><div class="vd">${['買う','様子見','買わない'].map(v=>`<button type="button" data-verdict="${v}" aria-pressed="${rf.verdict===v}">${v}</button>`).join('')}</div>
+      <h3>決め手になった項目は？</h3><div class="rs">${keys.map(k=>`<button type="button" data-reason="${k}" aria-pressed="${rf.reason===k}">${ITEMS[k].name}</button>`).join('')}</div>`;
+    html += `<div class="row"><button class="btn" type="button" id="rfRedo">予想をやり直す</button></div>`;
+  }
+  $('#refl').innerHTML = html + '</div>';
+}
+$('#refl').addEventListener('click', e => {
+  const rf = rfOf(), t = e.target.closest('button'); if (!t) return;
+  if (t.dataset.pred) { if (rf.shown) return; rf.pred[t.dataset.pred] = t.dataset.v; }
+  else if (t.id==='rfShow') rf.shown = true;
+  else if (t.id==='rfRedo') { P().refl = {pred:{}, shown:false, verdict:'', reason:''}; }
+  else if (t.dataset.verdict) rf.verdict = t.dataset.verdict;
+  else if (t.dataset.reason) rf.reason = t.dataset.reason;
+  else return;
+  save(); const y = window.scrollY; refresh(); window.scrollTo(0,y);
+});
+function reflSec(c){
+  const rf = P().refl; if (!rf || !rf.shown) { const ql = quizLine(); return ql ? `<div class="sec"><h2>確認クイズ</h2>${ql}</div>` : ''; }
+  const keys = PERIOD_ITEMS[S.cur], G = grades(c);
+  return `<div class="sec"><h2>振り返り：${PERIOD_THEME[S.cur]}</h2><table><tr><th>項目</th><th class="n">予想</th><th class="n">実際</th><th>数字</th></tr>
+    ${keys.map(k=>`<tr><td>${ITEMS[k].name}</td><td class="n">${esc(rf.pred[k]||'—')}</td><td class="n">${G[k].grade}</td><td style="font-size:13px">${esc(G[k].value)}</td></tr>`).join('')}</table>
+    ${S.cur===3 && rf.verdict ? `<p style="font-size:18px;margin:12px 0 0">この会社の株：<b>${esc(rf.verdict)}</b>　決め手：<b>${esc(rf.reason?ITEMS[rf.reason].name:'—')}</b></p>`:''}${quizLine()}</div>`;
+}
+
+
+// ---- 確認クイズ（各期3問） ----
+const QUIZ = {
+  0:[
+    {q:'売上が100、変動費（材料など）が40のとき、付加価値（MQ）はいくら？', o:['40','60','140'], a:1, e:'付加価値＝売上−変動費。100−40＝60。ここから固定費を払って、残りが利益になります。'},
+    {q:'同じ商品を値下げして売ると、1個あたりの付加価値（M）はどうなる？', o:['増える','減る','変わらない'], a:1, e:'材料費は同じなので、売値が下がった分だけMが減ります。数を売っても利益が残らないのはこのため。'},
+    {q:'株で「売上総利益率が高い会社」の強みはどれ？', o:['借金が少ない','安売りしなくても売れる','社員が多い'], a:1, e:'利益率が高いのは、値段を下げなくても選ばれている証拠。ブランド力や技術力がある会社に多いです。'},
+  ],
+  1:[
+    {q:'MGで「固定費」にあたるのはどれ？', o:['材料費','ワーカーの給料','投入費'], a:1, e:'給料は売れても売れなくても毎期かかるので固定費。材料費や投入費は作った分だけかかる変動費です。'},
+    {q:'損益分岐点比率が95%の会社。売上が何%落ちたら赤字になる？', o:['5%','50%','95%'], a:0, e:'100%−95%＝5%。少し売上が落ちるだけで赤字になる、ギリギリの状態です。'},
+    {q:'景気が悪くなったとき、利益が大きく減りやすいのはどっち？', o:['固定費が重い会社','固定費が軽い会社','どちらも同じ'], a:0, e:'売上が減っても固定費は減らないので、固定費が重い会社ほど利益が一気に減ります。'},
+  ],
+  2:[
+    {q:'売掛で商品を売ったとき、すぐに増えるのはどれ？', o:['現金','売掛金','借入金'], a:1, e:'売掛は「あとで払ってもらう約束」。現金が入るのは次の期の期首です。'},
+    {q:'黒字なのに現金が減る原因になるのはどれ？', o:['製品を作りすぎて売れ残った','現金で売った','固定費を減らした'], a:0, e:'作った製品のお金はもう払っているのに、売れるまで現金は戻りません。在庫は「眠っているお金」です。'},
+    {q:'株を見るとき、要注意のサインはどれ？', o:['利益も営業CFもプラス','利益はプラスなのに営業CFがマイナス','営業CFが利益より多い'], a:1, e:'利益が現金になっていない状態。在庫や売掛金がたまっている可能性があり、黒字倒産の危険もあります。'},
+  ],
+  3:[
+    {q:'「自己資本」とはどんなお金？', o:['返さなくていいお金','銀行から借りたお金','お客さんにもらう予定のお金'], a:0, e:'資本金とこれまでの利益の積み重ね。返す必要がないので、多いほど潰れにくい会社です。'},
+    {q:'総資産1,000、純資産300の会社。自己資本比率は？', o:['30%','70%','300%'], a:0, e:'300÷1,000＝30%。残りの70%は借金や買掛金など、いつか返すお金です。'},
+    {q:'業界が違っても、同じ基準で比べやすい2つはどれ？', o:['利益率と在庫','損益分岐点比率と自己資本比率','売上高と社員数'], a:1, e:'この2つは業界をまたいでもほぼ同じ目安で判断できます。実際の株を見るときも、まずここから。'},
+  ],
+};
+function renderQuiz(){
+  const i = S.cur, qs = QUIZ[i], ans = (P().quiz ||= {});
+  const done = qs.filter((_,k)=>ans[k]!=null).length, ok = qs.filter((q,k)=>ans[k]===q.a).length;
+  $('#quiz').innerHTML = `<div class="rf"><span class="note">第${i+1}期の確認クイズ</span><h2>3問チャレンジ</h2>` + qs.map((q,k)=>{
+    const a = ans[k];
+    return `<div class="it"><b class="nm">Q${k+1}</b><div style="margin:4px 0 10px">${q.q}</div><div class="qo">${q.o.map((o,j)=>{
+      const cls = a==null ? '' : j===q.a ? 'right' : j===a ? 'wrong' : 'dim';
+      return `<button type="button" data-q="${k}" data-o="${j}" class="${cls}" ${a!=null?'aria-disabled="true"':''}>${o}</button>`; }).join('')}</div>
+      ${a!=null?`<div class="res ${a===q.a?'':'miss'}" style="display:block"><b style="color:${a===q.a?'var(--ok)':'var(--red)'}">${a===q.a?'正解！':'ざんねん'}</b><p>${q.e}</p></div>`:''}</div>`;
+  }).join('') + (done===qs.length ? `<div class="msg ${ok===qs.length?'ok':''}">${qs.length}問中 <b>${ok}</b> 問正解</div><div class="row"><button class="btn" type="button" id="qzRedo">クイズをやり直す</button></div>` : '') + '</div>';
+}
+$('#quiz').addEventListener('click', e => {
+  const t = e.target.closest('button'); if (!t) return; const p = P(); p.quiz ||= {};
+  if (t.id==='qzRedo') p.quiz = {};
+  else if (t.dataset.q!=null) { if (p.quiz[t.dataset.q]!=null) return; p.quiz[t.dataset.q] = +t.dataset.o; }
+  else return;
+  save(); const y = window.scrollY; renderQuiz(); renderReport(calc(S.cur)); window.scrollTo(0,y);
+});
+function quizLine(){
+  const ans = P().quiz || {}, qs = QUIZ[S.cur]; if (Object.keys(ans).length < qs.length) return '';
+  return `<p style="margin:10px 0 0">確認クイズ：${qs.length}問中 <b>${qs.filter((q,k)=>ans[k]===q.a).length}</b> 問正解</p>`;
+}
+
+
+// ---- ファイル保存（Claude内→downloads／GitHubなど→普通のダウンロード） ----
+async function saveFile(filename, data){
+  let dl = null;
+  try { if (typeof claude !== 'undefined' && claude.use) dl = await claude.use('downloads'); } catch(e) {}
+  if (dl) return dl.save({filename, data});
+  const blob = data instanceof Blob ? data : new Blob([data], {type:'application/json'});
+  const url = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url), 4000);
+  return {status:'saved'};
+}
+
+// ---- PDF保存 ----
+const loadJs = src => new Promise((ok,ng)=>{ const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = ng; document.head.appendChild(s); });
+$('#pdfBtn').addEventListener('click', async () => {
+  const msg = $('#pdfMsg'); msg.textContent = 'PDFを作っています…';
+  try {
+    if (!window.html2canvas) await loadJs('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js');
+    if (!window.jspdf) await loadJs('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
+    const wrap = document.createElement('div'); wrap.className = 'pdfwrap rep'; wrap.innerHTML = $('#report').innerHTML; document.body.appendChild(wrap);
+    const pdf = new jspdf.jsPDF({unit:'mm', format:'a4'}); const W = 190, H = 277; let y = 10, first = true;
+    for (const sec of wrap.querySelectorAll('.sec')) {
+      const cv = await html2canvas(sec, {scale:2, backgroundColor:'#ffffff'});
+      let h = cv.height * W / cv.width;
+      if (y + h > 10 + H && !first) { pdf.addPage(); y = 10; }
+      if (h > H) h = H;
+      pdf.addImage(cv.toDataURL('image/jpeg', .92), 'JPEG', 10, y, W, h); y += h + 3; first = false;
+    }
+    wrap.remove();
+    await saveFile(`戦略MG_第${S.cur+1}期_決算書.pdf`, pdf.output('blob'));
+    msg.textContent = '保存しました。'; P().closed = true; save(); renderPers();
+  } catch(e) {
+    document.querySelector('.pdfwrap')?.remove();
+    msg.textContent = e && e.code==='declined' ? '保存をキャンセルしました。' : e && e.code==='host_unavailable' ? 'このアプリからは保存できません。ブラウザで開いてください。' : 'PDFを作れませんでした。通信状況を確認してもう一度お試しください。';
+  }
+});
+$('#nextBtn').addEventListener('click', () => { P().closed = true; S.cur = Math.min(3, S.cur+1); S.periods[S.cur].auto = true; save(); go('start'); render(); });
+
+// ---- バックアップ ----
+$('#expBtn').addEventListener('click', async () => {
+  try { await saveFile('戦略MG_バックアップ.json', JSON.stringify(S)); } catch(e) {}
+});
+$('#impFile').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try { const j = JSON.parse(await f.text()); if (!j.periods) throw 0; S = j; fix(); save(); render(); $('#syncNote').textContent = 'バックアップを読み込みました。'; }
+  catch(_) { $('#syncNote').textContent = 'このファイルは読み込めませんでした。'; }
+  e.target.value = '';
+});
+function confirmDo(text, fn){ $('#dlgTxt').textContent = text; $('#dlg').classList.add('on'); $('#dlgOk').onclick = () => { $('#dlg').classList.remove('on'); fn(); }; $('#dlgNo').onclick = () => $('#dlg').classList.remove('on'); }
+$('#resetPer').addEventListener('click', () => confirmDo(`第${S.cur+1}期の記入をすべて消しますか？`, () => { S.periods[S.cur] = blankPer(S.cur); save(); render(); }));
+$('#resetAll').addEventListener('click', () => confirmDo('全期のデータを消して最初からにしますか？（先にPDFやバックアップを保存しておくと安心です）', () => { S = blank(); S.savedAt = Date.now(); save(); render(); }));
+
+// ---- 画面切替 ----
+function go(v){ view = v; document.querySelectorAll('.view').forEach(s=>s.classList.toggle('on', s.id==='v-'+v)); document.querySelectorAll('.nav button').forEach(b=> b.dataset.go===v ? b.setAttribute('aria-current','page') : b.removeAttribute('aria-current')); refresh(); window.scrollTo(0,0); }
+document.addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (b) go(b.dataset.go); });
+
+function refresh(){
+  const c = calc(S.cur); renderStat(c);
+  if (view==='entry') renderList(c);
+  if (view==='end') { const a = document.activeElement; if (!(a && a.dataset && a.dataset.p)) renderEnd(c); else updEndTotals(c); }
+  if (view==='close') { renderRefl(c); renderQuiz(); renderReport(c); }
+  if (view==='start') { const a = document.activeElement; if (!(a && a.dataset && a.dataset.p)) renderStart(); }
+}
+function updEndTotals(c){ const b = document.querySelectorAll('#fcFields .fc>b .num'); [c.fc.worker,c.fc.machine,c.fc.salesman,c.fc.social].forEach((v,k)=> b[k] && (b[k].textContent = fmt(v))); $('#fcTotal').textContent = fmt(c.fcEnd); }
+function render(){ renderPers(); renderTypes(); if (view==='start') renderStart(); if (view==='end') renderEnd(calc(S.cur)); refresh(); }
+render();
+}
+</script>
+</body>
+</html>
